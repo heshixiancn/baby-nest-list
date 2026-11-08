@@ -86,10 +86,10 @@ export async function POST(request: Request) {
       typeof body.durationMinutes !== "number" ||
       !Number.isFinite(body.durationMinutes) ||
       body.durationMinutes < 1 ||
-      body.durationMinutes > 1440
+      body.durationMinutes > 720
     ) {
       return NextResponse.json(
-        { error: "睡眠时长必须是 1-1440 分钟。" },
+        { error: "睡眠时长必须是 1-720 分钟。" },
         { status: 400 }
       );
     }

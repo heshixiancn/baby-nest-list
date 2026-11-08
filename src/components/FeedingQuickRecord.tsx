@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { currentDatetimeLocalValue } from "@/lib/time-input";
 import type { FeedingRecommendation } from "@/lib/feeding-recommendation";
 import { RecordTimePicker } from "@/components/RecordTimePicker";
@@ -10,6 +10,7 @@ import { ViewRecordsButton } from "@/components/ViewRecordsButton";
 type RecordMode = "feeding" | "diaper";
 type FeedingType = "母乳" | "瓶喂" | "配方奶";
 type DiaperType = "尿" | "便" | "尿+便" | "换尿不湿";
+type BreastfeedingEntryMode = "timer" | "manual";
 
 const feedingTypes: FeedingType[] = ["瓶喂", "母乳", "配方奶"];
 const diaperTypes: DiaperType[] = ["换尿不湿", "尿", "便", "尿+便"];
@@ -24,6 +25,12 @@ type PendingWake = {
   sleepStartedAt: string;
   careAt: string;
   kind: RecordMode;
+};
+
+type OpenBreastfeeding = {
+  id: string;
+  startedAt: string;
+  side: string;
 };
 
 export function FeedingQuickRecord({
@@ -45,6 +52,8 @@ export function FeedingQuickRecord({
   const [mode, setMode] = useState<RecordMode>(initialMode);
   const [recordedAt, setRecordedAt] = useState(currentDatetimeLocalValue);
   const [feedingType, setFeedingType] = useState<FeedingType>("瓶喂");
+  const [breastfeedingEntryMode, setBreastfeedingEntryMode] =
+    useState<BreastfeedingEntryMode>("timer");
   const [diaperType, setDiaperType] = useState<DiaperType>("换尿不湿");
   const [minutes, setMinutes] = useState(10);
   const [amountMl, setAmountMl] = useState(effectiveRecommendation.targetMl);
@@ -58,14 +67,58 @@ export function FeedingQuickRecord({
     key: string;
     savedAt: number;
   } | null>(null);
+  const [openBreastfeeding, setOpenBreastfeeding] =
+    useState<OpenBreastfeeding | null>(null);
   const [pendingWake, setPendingWake] = useState<PendingWake | null>(null);
   const [wakeAt, setWakeAt] = useState("");
   const pendingCareAction = useRef<null | (() => Promise<void>)>(null);
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    void refreshOpenBreastfeeding();
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   const summary = useMemo(() => {
     if (mode === "diaper") return `${diaperType}`;
-    if (feedingType === "母乳") return `母乳${side}侧 · ${minutes} 分钟`;
+    if (feedingType === "母乳") {
+      if (openBreastfeeding) {
+        return `母乳${openBreastfeeding.side || side}侧 · 计时中`;
+      }
+      return `母乳${side}侧 · ${minutes} 分钟`;
+    }
     return `${feedingType} · ${amountMl} ml`;
-  }, [amountMl, diaperType, feedingType, minutes, mode, side]);
+  }, [
+    amountMl,
+    diaperType,
+    feedingType,
+    minutes,
+    mode,
+    openBreastfeeding,
+    side
+  ]);
+
+  async function refreshOpenBreastfeeding() {
+    try {
+      const response = await fetch("/api/care/feeding", {
+        cache: "no-store"
+      });
+      const payload = (await response.json()) as {
+        openBreastfeeding?: OpenBreastfeeding | null;
+      };
+      const openRecord = payload.openBreastfeeding ?? null;
+      setOpenBreastfeeding(openRecord);
+      if (openRecord) {
+        setFeedingType("母乳");
+        setBreastfeedingEntryMode("timer");
+      }
+      return openRecord;
+    } catch {
+      setOpenBreastfeeding(null);
+      return null;
+    }
+  }
 
   async function checkSleepBeforeCare(
     action: () => Promise<void>,
@@ -144,6 +197,80 @@ export function FeedingQuickRecord({
     pendingCareAction.current = null;
     setPendingWake(null);
     await action();
+  }
+
+  async function handleStartBreastfeeding() {
+    if (saving) return;
+    setSaving(true);
+    setError("");
+    setSavedHint("");
+    try {
+      const existing = await refreshOpenBreastfeeding();
+      if (existing) {
+        setSavedHint("已有正在进行的母乳喂养记录。");
+        return;
+      }
+
+      const response = await fetch("/api/care/feeding", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "start",
+          feedingType: "母乳",
+          happenedAt: recordedAt || currentDatetimeLocalValue(),
+          side,
+          note
+        })
+      });
+      const payload = (await response.json()) as { error?: string };
+      if (!response.ok) throw new Error(payload.error || "开始记录失败。");
+
+      await refreshOpenBreastfeeding();
+      setSavedHint(`已开始：母乳${side}侧`);
+      window.setTimeout(() => setSavedHint(""), 2200);
+    } catch (saveError) {
+      setError(
+        saveError instanceof Error ? saveError.message : "开始记录失败。"
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleFinishBreastfeeding() {
+    if (saving || !openBreastfeeding) return;
+    setSaving(true);
+    setError("");
+    setSavedHint("");
+    try {
+      const response = await fetch("/api/care/feeding", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "finish",
+          id: openBreastfeeding.id,
+          endedAt: currentDatetimeLocalValue(),
+          note
+        })
+      });
+      const payload = (await response.json()) as {
+        durationMinutes?: number;
+        error?: string;
+      };
+      if (!response.ok) throw new Error(payload.error || "结束记录失败。");
+
+      setOpenBreastfeeding(null);
+      setNote("");
+      setRecordedAt(currentDatetimeLocalValue());
+      setSavedHint(`已记录：母乳 ${payload.durationMinutes ?? 0} 分钟`);
+      window.setTimeout(() => setSavedHint(""), 2400);
+    } catch (saveError) {
+      setError(
+        saveError instanceof Error ? saveError.message : "结束记录失败。"
+      );
+    } finally {
+      setSaving(false);
+    }
   }
 
   async function handleSave() {
@@ -233,43 +360,118 @@ export function FeedingQuickRecord({
           </div>
         ) : null}
 
-        <RecordTimePicker
-          label={
-            mode === "feeding" && feedingType === "母乳"
-              ? "开始时间"
-              : "记录时间"
-          }
-          value={recordedAt}
-          onChange={setRecordedAt}
-        />
+        {!openBreastfeeding ? (
+          <RecordTimePicker
+            label={
+              mode === "feeding" && feedingType === "母乳"
+                ? "开始时间"
+                : "记录时间"
+            }
+            value={recordedAt}
+            onChange={setRecordedAt}
+          />
+        ) : null}
 
         {mode === "feeding" ? (
           <div className="space-y-2.5">
             <ButtonGrid
               options={feedingTypes}
               value={feedingType}
-              onChange={setFeedingType}
+              onChange={(value) => {
+                if (openBreastfeeding && value !== "母乳") {
+                  setError("请先结束当前母乳喂养计时。");
+                  return;
+                }
+                setError("");
+                setFeedingType(value);
+              }}
             />
 
             {feedingType === "母乳" ? (
               <>
+                <div className="record-segment">
+                  <SegmentButton
+                    active={breastfeedingEntryMode === "timer"}
+                    label="开始 / 结束"
+                    onClick={() => setBreastfeedingEntryMode("timer")}
+                  />
+                  <SegmentButton
+                    active={breastfeedingEntryMode === "manual"}
+                    label="补录时长"
+                    onClick={() => {
+                      if (!openBreastfeeding)
+                        setBreastfeedingEntryMode("manual");
+                    }}
+                  />
+                </div>
                 <ButtonGrid
                   options={["左", "右", "双侧"]}
-                  value={side}
+                  value={openBreastfeeding?.side || side}
                   onChange={setSide}
                 />
-                <div className="rounded-[1.5rem] bg-white/35 p-3 ring-1 ring-white/60">
-                  <Stepper
-                    label="喂养时长"
-                    value={`${minutes} 分钟`}
-                    unit="分钟"
-                    values={minuteWheelValues}
-                    onChange={setMinutes}
-                  />
-                  <p className="mt-2 text-center text-xs text-slate-400">
-                    结束时间将根据开始时间和喂养时长自动计算
-                  </p>
-                </div>
+                {breastfeedingEntryMode === "timer" ? (
+                  <div
+                    className={`relative overflow-hidden rounded-[1.65rem] border border-white/80 bg-white/55 p-4 shadow-sm backdrop-blur-2xl ${openBreastfeeding ? "breastfeeding-timer-active" : ""}`}
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="text-xs font-medium text-slate-500">
+                        {openBreastfeeding ? "正在母乳喂养" : "母乳计时"}
+                      </p>
+                      {openBreastfeeding ? (
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-white/70 px-2.5 py-1 text-xs font-medium text-emerald-700 ring-1 ring-white/80">
+                          <span className="timer-live-dot h-2 w-2 rounded-full bg-emerald-400" />
+                          计时中
+                        </span>
+                      ) : null}
+                    </div>
+                    <p className="apple-hello-text mt-3 text-center text-[3rem] tabular-nums tracking-[-0.06em]">
+                      {openBreastfeeding
+                        ? formatTimerFromIso(openBreastfeeding.startedAt, now)
+                        : "00:00"}
+                    </p>
+                    <p className="mt-1 text-center text-xs text-slate-500">
+                      {openBreastfeeding
+                        ? `${formatClock(openBreastfeeding.startedAt)} 开始 · ${openBreastfeeding.side || side}侧`
+                        : "选择开始时间后点击开始"}
+                    </p>
+                    <div className="mt-4 flex justify-center">
+                      <button
+                        className={`record-round-action record-round-action-feeding ${openBreastfeeding ? "record-round-action-stop" : ""}`}
+                        type="button"
+                        disabled={saving}
+                        onClick={() =>
+                          void (openBreastfeeding
+                            ? handleFinishBreastfeeding()
+                            : checkSleepBeforeCare(
+                                handleStartBreastfeeding,
+                                recordedAt || currentDatetimeLocalValue(),
+                                "feeding"
+                              ))
+                        }
+                      >
+                        <span className="text-2xl leading-none" aria-hidden>
+                          {openBreastfeeding ? "✓" : "▶"}
+                        </span>
+                        <span className="mt-1.5 text-sm">
+                          {openBreastfeeding ? "结束" : "开始"}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="rounded-[1.5rem] bg-white/35 p-3 ring-1 ring-white/60">
+                    <Stepper
+                      label="喂养时长"
+                      value={`${minutes} 分钟`}
+                      unit="分钟"
+                      values={minuteWheelValues}
+                      onChange={setMinutes}
+                    />
+                    <p className="mt-2 text-center text-xs text-slate-400">
+                      结束时间将根据开始时间和喂养时长自动计算
+                    </p>
+                  </div>
+                )}
               </>
             ) : (
               <>
@@ -331,15 +533,33 @@ export function FeedingQuickRecord({
             className="record-primary-button flex h-12 w-[48%]"
             type="button"
             onClick={() =>
-              void checkSleepBeforeCare(
-                handleSave,
-                recordedAt || currentDatetimeLocalValue(),
-                mode
-              )
+              void (mode === "feeding" &&
+              feedingType === "母乳" &&
+              breastfeedingEntryMode === "timer"
+                ? openBreastfeeding
+                  ? handleFinishBreastfeeding()
+                  : checkSleepBeforeCare(
+                      handleStartBreastfeeding,
+                      recordedAt || currentDatetimeLocalValue(),
+                      "feeding"
+                    )
+                : checkSleepBeforeCare(
+                    handleSave,
+                    recordedAt || currentDatetimeLocalValue(),
+                    mode
+                  ))
             }
             disabled={saving}
           >
-            {saving ? "处理中..." : "立即记录"}
+            {saving
+              ? "处理中..."
+              : mode === "feeding" &&
+                  feedingType === "母乳" &&
+                  breastfeedingEntryMode === "timer"
+                ? openBreastfeeding
+                  ? "结束喂奶"
+                  : "开始喂奶"
+                : "立即记录"}
           </button>
         </div>
       </div>
@@ -515,6 +735,21 @@ function Stepper({
       />
     </div>
   );
+}
+
+function formatTimerFromIso(startedAt: string, now: number) {
+  const seconds = Math.max(
+    0,
+    Math.floor((now - new Date(startedAt).getTime()) / 1000)
+  );
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const restSeconds = seconds % 60;
+  const minuteText = String(minutes).padStart(2, "0");
+  const secondText = String(restSeconds).padStart(2, "0");
+  return hours > 0
+    ? `${hours}:${minuteText}:${secondText}`
+    : `${minuteText}:${secondText}`;
 }
 
 function formatClock(iso: string) {

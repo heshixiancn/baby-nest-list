@@ -92,8 +92,8 @@ export function SleepRecordForm({
       return;
     }
 
-    if (manualDuration > 1440) {
-      setError("补录睡眠不能超过 24 小时。");
+    if (manualDuration > 12 * 60) {
+      setError("单次睡眠不能超过 12 小时。");
       return;
     }
 

@@ -1372,7 +1372,7 @@ export async function finishSleepRecord(input: {
     1,
     Math.round((endedAt.getTime() - startedAt.getTime()) / 60000) - awakeMinutes
   );
-  const durationMinutes = Math.min(rawDurationMinutes, 8 * 60);
+  const durationMinutes = Math.min(rawDurationMinutes, 12 * 60);
 
   await getPool().execute(
     `update sleep_records
@@ -1385,7 +1385,7 @@ export async function finishSleepRecord(input: {
       awakeMinutes,
       note:
         rawDurationMinutes > durationMinutes
-          ? appendSystemNote(input.note, "睡眠时长偏长，已按 8 小时参与统计")
+          ? appendSystemNote(input.note, "睡眠时长偏长，已按 12 小时参与统计")
           : (input.note ?? "")
     }
   );
