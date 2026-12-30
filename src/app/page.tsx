@@ -77,7 +77,13 @@ const recordActions = [
   }
 ] as const;
 
-export default async function HomePage() {
+export default async function HomePage({ searchParams }: { searchParams: { range?: string } }) {
+  const value = searchParams.range;
+  const range = value === "周" || value === "月" || value === "年" ? value : "日";
+  const days = range === "年" ? 366 : range === "月" ? 30 : range === "周" ? 7 : 1;
+  const since = new Date(Date.now() + 8 * 3600000 - (days - 1) * 86400000)
+    .toISOString().slice(0, 10);
+  const predictionRequest = getCarePrediction();
   const hasDatabaseConfig = hasCompletePrimaryDatabaseConfig();
   const babyReference = getBabyReference();
   const [
@@ -88,12 +94,12 @@ export default async function HomePage() {
     feedingHistory,
     diaperHistory
   ] = await Promise.all([
-    getHomeCountdown(),
-    getCarePrediction(),
-    getCareTrends(5000),
-    getSleepTimeline(3000),
-    getRecentFeedingHistory(5000),
-    getRecentDiaperHistory(5000)
+    getHomeCountdown(predictionRequest),
+    predictionRequest,
+    getCareTrends(5000, true),
+    getSleepTimeline(3000, since),
+    getRecentFeedingHistory(5000, since),
+    getRecentDiaperHistory(5000, since)
   ]);
   const ageParts = splitAgeLabel(babyReference.ageLabel);
 
@@ -240,7 +246,8 @@ export default async function HomePage() {
         </section>
 
         <CareTrendsDashboard
-          trends={trends}
+          trends={{ feeding: [], sleep: [], temperature: [], weight: [] }}
+          dashboardRange={range}
           sleepTimeline={sleepTimeline}
           feedingHistory={feedingHistory}
           diaperHistory={diaperHistory}

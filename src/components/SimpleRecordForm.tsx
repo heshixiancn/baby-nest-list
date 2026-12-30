@@ -1,4 +1,5 @@
 "use client";
+import { useTemporaryMessage } from "./useTemporaryMessage";
 
 import { useMemo, useState } from "react";
 import { currentDatetimeLocalValue } from "@/lib/time-input";
@@ -46,7 +47,7 @@ export function SimpleRecordForm({
   const [extraValue, setExtraValue] = useState(extraField?.options[0] ?? "");
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useTemporaryMessage();
   const [error, setError] = useState("");
   const [lastSubmit, setLastSubmit] = useState<{
     key: string;
@@ -73,7 +74,6 @@ export function SimpleRecordForm({
     if (isDuplicateSubmit(lastSubmit, submitKey)) {
       setError("");
       setMessage("刚刚已记录，已避免重复提交。");
-      window.setTimeout(() => setMessage(""), 2000);
       return;
     }
 
@@ -104,7 +104,6 @@ export function SimpleRecordForm({
       );
       setLastSubmit({ key: submitKey, savedAt: Date.now() });
       setNote("");
-      window.setTimeout(() => setMessage(""), 2400);
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : "保存失败。");
     } finally {

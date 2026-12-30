@@ -27,13 +27,13 @@ export interface HomeCountdown {
   medicationTotalToday: number;
 }
 
-export async function getHomeCountdown(): Promise<HomeCountdown> {
+export async function getHomeCountdown(sharedPrediction?: ReturnType<typeof getCarePrediction>): Promise<HomeCountdown> {
   if (!hasCompleteMysqlConfig()) return emptyCountdown();
 
   try {
     const [prediction, openSleep, temperatureAt, weightAt, diaper, medication] =
       await Promise.all([
-        getCarePrediction(),
+        sharedPrediction ?? getCarePrediction(),
         getOpenSleepRecord(),
         getLatestTemperatureRecordTime(),
         getLatestWeightRecordTime(),

@@ -216,9 +216,11 @@ function getPool() {
         password: config.password,
         database: config.database,
         connectionLimit: config.connectionLimit,
+        // mysql2 only starts its idle reaper when maxIdle < connectionLimit.
+        maxIdle: Math.min(2, config.connectionLimit - 1),
         waitForConnections: true,
-        queueLimit: 0,
-        idleTimeout: 60_000,
+        queueLimit: Math.max(32, config.connectionLimit * 4),
+        idleTimeout: 30_000,
         enableKeepAlive: true,
         namedPlaceholders: true,
         timezone: "+08:00",
@@ -754,14 +756,15 @@ export async function getRecentBottleFeedingAmounts(limit = 6) {
     .filter((row) => row.happenedAt && row.amountMl > 0);
 }
 
-export async function getRecentFeedingHistory(limit = 24) {
+export async function getRecentFeedingHistory(limit = 24, since?: string) {
   if (!hasCompleteMysqlConfig()) return [];
   const safeLimit = Math.min(Math.max(Math.floor(limit), 1), 5000);
   const [rows] = await getPool().query<FeedingHistoryRow[]>(
     `select happened_at, ended_at, feeding_type, amount_ml, duration_minutes
      from feeding_records
+     ${since ? "where happened_at >= ?" : ""}
      order by happened_at desc
-     limit ${safeLimit}`
+     limit ${safeLimit}`, since ? [since] : []
   );
   return rows
     .map((row) => ({
@@ -775,14 +778,14 @@ export async function getRecentFeedingHistory(limit = 24) {
     .filter((row) => row.happenedAt);
 }
 
-export async function getCareTrends(limit = 20) {
+export async function getCareTrends(limit = 20, measurementsOnly = false) {
   if (!hasCompleteMysqlConfig()) {
     return emptyCareTrends();
   }
 
   try {
     const safeLimit = Math.min(Math.max(Math.floor(limit), 1), 5000);
-    const [feedingRows] = await getPool().query<CareTrendRow[]>(
+    const [feedingRows] = measurementsOnly ? [[] as CareTrendRow[]] : await getPool().query<CareTrendRow[]>(
       `select happened_at, amount_ml
          from feeding_records
          where amount_ml is not null and amount_ml > 0
@@ -801,7 +804,7 @@ export async function getCareTrends(limit = 20) {
          order by measured_at desc
          limit ${safeLimit}`
     );
-    const [sleepRows] = await getPool().query<CareTrendRow[]>(
+    const [sleepRows] = measurementsOnly ? [[] as CareTrendRow[]] : await getPool().query<CareTrendRow[]>(
       `select started_at, duration_minutes
          from sleep_records
          where duration_minutes is not null and duration_minutes > 0
@@ -853,15 +856,16 @@ function emptyCareTrends() {
   };
 }
 
-export async function getSleepTimeline(limit = 20) {
+export async function getSleepTimeline(limit = 20, since?: string) {
   if (!hasCompleteMysqlConfig()) return [];
   try {
     const safeLimit = Math.min(Math.max(Math.floor(limit), 1), 3000);
     const [rows] = await getPool().query<SleepTimelineRow[]>(
       `select id, started_at, ended_at, duration_minutes, awake_minutes, pause_started_at, note
        from sleep_records
+       ${since ? "where ended_at > ? or ended_at is null" : ""}
        order by started_at desc
-       limit ${safeLimit}`
+       limit ${safeLimit}`, since ? [since] : []
     );
 
     return rows
@@ -1154,14 +1158,15 @@ export async function getTodayDiaperSummary() {
   }
 }
 
-export async function getRecentDiaperHistory(limit = 40) {
+export async function getRecentDiaperHistory(limit = 40, since?: string) {
   if (!hasCompleteMysqlConfig()) return [];
   const safeLimit = Math.min(Math.max(Math.floor(limit), 1), 5000);
   const [rows] = await getPool().query<DiaperHistoryRow[]>(
     `select happened_at, diaper_type
      from diaper_records
+     ${since ? "where happened_at >= ?" : ""}
      order by happened_at desc
-     limit ${safeLimit}`
+     limit ${safeLimit}`, since ? [since] : []
   );
   return rows
     .map((row) => ({

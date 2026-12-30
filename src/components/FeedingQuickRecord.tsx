@@ -1,4 +1,5 @@
 "use client";
+import { useTemporaryMessage } from "./useTemporaryMessage";
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { currentDatetimeLocalValue } from "@/lib/time-input";
@@ -55,12 +56,16 @@ export function FeedingQuickRecord({
   const [breastfeedingEntryMode, setBreastfeedingEntryMode] =
     useState<BreastfeedingEntryMode>("timer");
   const [diaperType, setDiaperType] = useState<DiaperType>("换尿不湿");
-  const [minutes, setMinutes] = useState(10);
+  const [minutes, setMinutes] = useState(30);
   const [amountMl, setAmountMl] = useState(effectiveRecommendation.targetMl);
-  const [side, setSide] = useState("左");
+  const [timerSide, setTimerSide] = useState("左");
+  const [manualSide, setManualSide] = useState("双侧");
+  const [side, setSide] = breastfeedingEntryMode === "manual"
+    ? [manualSide, setManualSide] as const
+    : [timerSide, setTimerSide] as const;
   const [stoolColor, setStoolColor] = useState("");
   const [note, setNote] = useState("");
-  const [savedHint, setSavedHint] = useState("");
+  const [savedHint, setSavedHint] = useTemporaryMessage();
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [lastSubmit, setLastSubmit] = useState<{
@@ -75,9 +80,13 @@ export function FeedingQuickRecord({
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
-    void refreshOpenBreastfeeding();
+    const controller = new AbortController();
+    void refreshOpenBreastfeeding(controller.signal);
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+    };
   }, []);
 
   const summary = useMemo(() => {
@@ -86,7 +95,7 @@ export function FeedingQuickRecord({
       if (openBreastfeeding) {
         return `母乳${openBreastfeeding.side || side}侧 · 计时中`;
       }
-      return `母乳${side}侧 · ${minutes} 分钟`;
+      return `母乳${side === "双侧" ? side : side + "侧"} · ${minutes} 分钟`;
     }
     return `${feedingType} · ${amountMl} ml`;
   }, [
@@ -99,14 +108,16 @@ export function FeedingQuickRecord({
     side
   ]);
 
-  async function refreshOpenBreastfeeding() {
+  async function refreshOpenBreastfeeding(signal?: AbortSignal) {
     try {
       const response = await fetch("/api/care/feeding", {
+        signal,
         cache: "no-store"
       });
       const payload = (await response.json()) as {
         openBreastfeeding?: OpenBreastfeeding | null;
       };
+      if (signal?.aborted) return null;
       const openRecord = payload.openBreastfeeding ?? null;
       setOpenBreastfeeding(openRecord);
       if (openRecord) {
@@ -115,6 +126,7 @@ export function FeedingQuickRecord({
       }
       return openRecord;
     } catch {
+      if (signal?.aborted) return null;
       setOpenBreastfeeding(null);
       return null;
     }
@@ -227,7 +239,6 @@ export function FeedingQuickRecord({
 
       await refreshOpenBreastfeeding();
       setSavedHint(`已开始：母乳${side}侧`);
-      window.setTimeout(() => setSavedHint(""), 2200);
     } catch (saveError) {
       setError(
         saveError instanceof Error ? saveError.message : "开始记录失败。"
@@ -263,7 +274,6 @@ export function FeedingQuickRecord({
       setNote("");
       setRecordedAt(currentDatetimeLocalValue());
       setSavedHint(`已记录：母乳 ${payload.durationMinutes ?? 0} 分钟`);
-      window.setTimeout(() => setSavedHint(""), 2400);
     } catch (saveError) {
       setError(
         saveError instanceof Error ? saveError.message : "结束记录失败。"
@@ -289,7 +299,6 @@ export function FeedingQuickRecord({
     if (isDuplicateSubmit(lastSubmit, submitKey)) {
       setError("");
       setSavedHint("刚刚已记录，已避免重复提交。");
-      window.setTimeout(() => setSavedHint(""), 2000);
       return;
     }
 
@@ -334,7 +343,6 @@ export function FeedingQuickRecord({
       setSavedHint(`已记录：${summary}`);
       setLastSubmit({ key: submitKey, savedAt: Date.now() });
       setNote("");
-      window.setTimeout(() => setSavedHint(""), 2400);
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : "保存失败。");
     } finally {

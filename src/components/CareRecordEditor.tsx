@@ -23,9 +23,10 @@ export function CareRecordEditor({
 
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
     fetch(
       `/api/care/records?type=${encodeURIComponent(type)}&id=${encodeURIComponent(id)}`,
-      { cache: "no-store" }
+      { cache: "no-store", signal: controller.signal }
     )
       .then(async (response) => {
         const payload = (await response.json()) as {
@@ -53,6 +54,7 @@ export function CareRecordEditor({
       });
     return () => {
       active = false;
+      controller.abort();
     };
   }, [type, id]);
 

@@ -8,13 +8,14 @@ export interface MysqlRuntimeConfig {
 }
 
 export function getMysqlRuntimeConfig(): MysqlRuntimeConfig {
+  const limit = Number(readConfigValue("MYSQL_CONNECTION_LIMIT"));
   return {
     host: readConfigValue("MYSQL_HOST"),
     port: Number(readConfigValue("MYSQL_PORT") || 3306),
     user: readConfigValue("MYSQL_USER"),
     password: readConfigValue("MYSQL_PASSWORD"),
     database: readConfigValue("MYSQL_DATABASE"),
-    connectionLimit: Number(readConfigValue("MYSQL_CONNECTION_LIMIT") || 20)
+    connectionLimit: Number.isSafeInteger(limit) && limit > 0 ? limit : 20
   };
 }
 

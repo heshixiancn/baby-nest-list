@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
+import { useRouter } from "next/navigation";
 import { SleepChart } from "@/components/SleepChart";
 import type { SleepRange } from "@/components/SleepChart";
 import { DashboardFeedingCard } from "@/components/DashboardFeedingCard";
@@ -68,26 +69,29 @@ const cards = [
 ] as const;
 
 export function CareTrendsDashboard({
+  dashboardRange = "日",
   trends,
   sleepTimeline = [],
   feedingHistory = [],
   diaperHistory = [],
   compact = false
 }: {
+  dashboardRange?: SleepRange;
   trends: Trends;
   sleepTimeline?: SleepTimelineItem[];
   feedingHistory?: FeedingHistoryItem[];
   diaperHistory?: DiaperHistoryItem[];
   compact?: boolean;
 }) {
-  const [dashboardRange, setDashboardRange] = useState<SleepRange>("日");
+  const router = useRouter();
   useEffect(() => {
+    if (!compact || new URLSearchParams(location.search).has("range")) return;
     const saved = window.sessionStorage.getItem("baby-nest-dashboard-range");
-    if (saved === "日" || saved === "周" || saved === "月" || saved === "年")
-      setDashboardRange(saved);
-  }, []);
+    if (saved === "周" || saved === "月" || saved === "年")
+      router.replace("/?range=" + saved, { scroll: false });
+  }, [compact, router]);
   function selectDashboardRange(value: SleepRange) {
-    setDashboardRange(value);
+    router.replace("/?range=" + value, { scroll: false });
     window.sessionStorage.setItem("baby-nest-dashboard-range", value);
   }
   if (compact) {

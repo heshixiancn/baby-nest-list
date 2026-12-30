@@ -310,24 +310,16 @@ function dateKey(time: number) {
   return new Date(time + beijingOffsetMs).toISOString().slice(0, 10);
 }
 
+const clockFormatter = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Shanghai",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23"
+});
 function clock(date: Date) {
-  return date.toLocaleTimeString("zh-CN", {
-    timeZone: "Asia/Shanghai",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false
-  });
+  return clockFormatter.format(date);
 }
 
 function minutesOfDay(date: Date) {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "Asia/Shanghai",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23"
-  }).formatToParts(date);
-  return (
-    Number(parts.find((part) => part.type === "hour")?.value ?? 0) * 60 +
-    Number(parts.find((part) => part.type === "minute")?.value ?? 0)
-  );
+  return ((date.getUTCHours() + 8) % 24) * 60 + date.getUTCMinutes();
 }

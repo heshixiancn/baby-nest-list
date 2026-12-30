@@ -1,4 +1,5 @@
 "use client";
+import { useTemporaryMessage } from "./useTemporaryMessage";
 
 import { useEffect, useMemo, useState } from "react";
 import { currentDatetimeLocalValue } from "@/lib/time-input";
@@ -29,7 +30,7 @@ export function SleepRecordForm({
   const [showWakePicker, setShowWakePicker] = useState(false);
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useTemporaryMessage();
   const [error, setError] = useState("");
   const [lastSubmit, setLastSubmit] = useState<{
     key: string;
@@ -38,9 +39,13 @@ export function SleepRecordForm({
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
-    void refreshOpenSleep();
+    const controller = new AbortController();
+    void refreshOpenSleep(controller.signal);
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+    };
   }, []);
 
   useEffect(() => {
@@ -57,15 +62,15 @@ export function SleepRecordForm({
     [manualEndedAt, manualStartedAt]
   );
 
-  async function refreshOpenSleep() {
+  async function refreshOpenSleep(signal?: AbortSignal) {
     try {
-      const response = await fetch("/api/care/sleep", { cache: "no-store" });
+      const response = await fetch("/api/care/sleep", { cache: "no-store", signal });
       const payload = (await response.json()) as {
         openSleep?: OpenSleep | null;
       };
-      setOpenSleep(payload.openSleep ?? null);
+      if (!signal?.aborted) setOpenSleep(payload.openSleep ?? null);
     } catch {
-      setOpenSleep(null);
+      if (!signal?.aborted) setOpenSleep(null);
     }
   }
 
@@ -112,7 +117,6 @@ export function SleepRecordForm({
     if (isDuplicateSubmit(lastSubmit, submitKey)) {
       setError("");
       setMessage("刚刚已记录，已避免重复提交。");
-      window.setTimeout(() => setMessage(""), 2000);
       return false;
     }
 
@@ -149,7 +153,6 @@ export function SleepRecordForm({
         setEndedAtTouched(false);
       }
       await refreshOpenSleep();
-      window.setTimeout(() => setMessage(""), 2400);
       return true;
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : "保存失败。");

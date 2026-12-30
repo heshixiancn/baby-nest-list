@@ -318,7 +318,7 @@ function splitDays(items: Item[]) {
     let part = 0;
     while (cursor < end) {
       const day = dateKey(new Date(cursor));
-      const boundary = new Date(`${nextDay(day)}T00:00:00+08:00`).getTime();
+      const boundary = Date.parse(`${day}T00:00:00+08:00`) + 86400000;
       const segmentEnd = Math.min(end, boundary);
       result.push({
         id: `${item.id}-${part++}`,
@@ -355,30 +355,17 @@ function shortMonthDuration(minutes: number) {
     : `${Math.round(hours)}h`;
 }
 function dateKey(date: Date) {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: zone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit"
-  }).format(date);
+  return new Date(date.getTime() + 8 * 3600000).toISOString().slice(0, 10);
 }
+const clockFormatter = new Intl.DateTimeFormat("en-GB", {
+  timeZone: zone,
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23"
+});
 function clock(date: Date) {
-  return date.toLocaleTimeString("zh-CN", {
-    timeZone: zone,
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false
-  });
+  return clockFormatter.format(date);
 }
 function minutesOfDay(date: Date) {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: zone,
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23"
-  }).formatToParts(date);
-  return (
-    Number(parts.find((part) => part.type === "hour")?.value ?? 0) * 60 +
-    Number(parts.find((part) => part.type === "minute")?.value ?? 0)
-  );
+  return ((date.getUTCHours() + 8) % 24) * 60 + date.getUTCMinutes();
 }

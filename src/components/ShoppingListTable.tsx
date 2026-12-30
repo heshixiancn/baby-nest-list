@@ -269,6 +269,9 @@ export function ShoppingListTable({
     .slice(0, 6);
   const maxBillAmount = billRanking[0]?.billAmount ?? 0;
 
+  const printTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(printTimer.current), []);
+
   useEffect(() => {
     setLocalGroups((current) =>
       Array.from(new Set([...baseGroups, ...current]))
@@ -499,7 +502,8 @@ export function ShoppingListTable({
     closeStatusMenu();
     setOpenActionsItemId(null);
     setPrintDate(formatPrintDate(new Date()));
-    window.setTimeout(() => window.print(), 80);
+    window.clearTimeout(printTimer.current);
+    printTimer.current = window.setTimeout(() => window.print(), 80);
   }
 
   async function handleCreateGroup(event: React.FormEvent<HTMLFormElement>) {
